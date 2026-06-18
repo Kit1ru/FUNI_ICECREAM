@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quản Lý Bán Kem</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script type="module">
+// ===================== FIREBASE CONFIG =====================
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBAazXaB_5g8FzuiI8_15QvVH1AZLLz7b0",
+  authDomain: "funni-ice.firebaseapp.com",
+  projectId: "funni-ice",
+  storageBucket: "funni-ice.firebasestorage.app",
+  messagingSenderId: "607611243510",
+  appId: "1:607611243510:web:5073266f65cbbadf4f55d7",
+  measurementId: "G-7FX5LX7SEM"
+};
+
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+
+// ---- Expose helpers to global scope ----
+window._db = db;
+window._doc = doc;
+window._setDoc = setDoc;
+window._getDoc = getDoc;
+window._onSnapshot = onSnapshot;
+
+// ---- Override save/load functions to use Firestore ----
+window.saveData = async function(key, val) {
+  try {
+    await setDoc(doc(db, 'store', key), { data: JSON.stringify(val) });
+  } catch (e) { console.error('Firebase save error:', e); }
+};
+
+window.loadDataRemote = async function(key, defaultVal) {
+  try {
+    const snap = await getDoc(doc(db, 'store', key));
+    if (snap.exists()) return JSON.parse(snap.data().data);
+  } catch (e) { console.error('Firebase load error:', e); }
+  return defaultVal;
+};
+
+// ---- Real-time sync: re-render when another device saves ----
+onSnapshot(doc(db, 'store', 'ic_flavors'), (snap) => {
+  if (!snap.exists()) return;
+  const remote = JSON.parse(snap.data().data);
+  // Only update if different to avoid loop
+  if (JSON.stringify(window._flavors) !== JSON.stringify(remote)) {
+    window._flavors = remote;
+    if (typeof renderOrder  === 'function') renderOrder();
+    if (typeof renderStock  === 'function') renderStock();
+    if (typeof renderRevenue=== 'function') renderRevenue();
+  }
+});
+
+onSnapshot(doc(db, 'store', 'ic_orders'), (snap) => {
+  if (!snap.exists()) return;
+  const remote = JSON.parse(snap.data().data);
+  if (JSON.stringify(window._orders) !== JSON.stringify(remote)) {
+    window._orders = remote;
+    if (typeof renderRevenue === 'function') renderRevenue();
+  }
+});
+
+// ---- Bootstrap: load from Firestore then init app ----
+(async () => {
+  // Show loading indicator
+  document.body.insertAdjacentHTML('afterbegin',
+    '<div id="fb-loading" style="position:fixed;inset:0;background:rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;z-index:9999;font-size:15px;color:#7F77DD;gap:10px;">' +
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 1s linear infinite"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>' +
+    'Đang kết nối Firebase...</div>' +
+    '<style>@keyframes spin{to{transform:rotate(360deg)}}</style>'
+  );
+
+  const DEFAULT_FLAVORS = [
+    { id: 'f1', name: 'Vani',    price: 15000, stock: 30, color: '#F5D76E' },
+    { id: 'f2', name: 'Socola',  price: 18000, stock: 25, color: '#8B5E3C' },
+    { id: 'f3', name: 'Dâu',     price: 17000, stock: 5,  color: '#F77F7F' },
+    { id: 'f4', name: 'Matcha',  price: 20000, stock: 20, color: '#7CB97C' },
+    { id: 'f5', name: 'Xoài',    price: 16000, stock: 8,  color: '#FFAC30' },
+    { id: 'f6', name: 'Bạc hà',  price: 18000, stock: 15, color: '#7ECAC8' },
+  ];
+
+  window._flavors = await loadDataRemote('ic_flavors', DEFAULT_FLAVORS);
+  window._orders  = await loadDataRemote('ic_orders',  []);
+
+  // Remove loading overlay
+  document.getElementById('fb-loading').remove();
+
+  // Kick off the app
+  window._appReady = true;
+  if (typeof renderOrder === 'function') renderOrder();
+})();
+</script>
+<style>
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f5f5f4;
+    --bg-tertiary: #fafaf9;
+    --text-primary: #1c1917;
+    --text-secondary: #78716c;
+    --border: rgba(0,0,0,0.12);
+    --border-md: rgba(0,0,0,0.25);
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --purple: #7F77DD;
+    --purple-dark: #534AB7;
+    --purple-light: #EEEDFE;
+    --red: #E24B4A;
+    --red-dark: #A32D2D;
+    --red-light: #FCEBEB;
+    --red-border: #F7C1C1;
+    --amber-light: #FAEEDA;
+    --amber-border: #FAC775;
+    --amber-dark: #633806;
+    --green-light: #EAF3DE;
+    --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-primary: #1c1917;
+      --bg-secondary: #292524;
+      --bg-tertiary: #0c0a09;
+      --text-primary: #fafaf9;
+      --text-secondary: #a8a29e;
+      --border: rgba(255,255,255,0.12);
+      --border-md: rgba(255,255,255,0.25);
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font);
+    font-size: 14px;
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+    min-height: 100vh;
+  }
+
+  .wrapper {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 1.5rem 1rem;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  h1 .logo {
+    width: 36px; height: 36px;
+    background: var(--purple);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 18px;
+  }
+
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1.25rem;
+    gap: 0;
+  }
+
+  .tab {
+    padding: 10px 22px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text-secondary);
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  .tab:hover { color: var(--text-primary); }
+  .tab.active { color: var(--purple); border-bottom-color: var(--purple); font-weight: 500; }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    margin-bottom: 14px;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--text-primary);
+  }
+
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .metric-card {
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
+    padding: 1rem;
+    text-align: center;
+  }
+
+  .metric-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+  }
+
+  .metric-value {
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  .flavor-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 8px;
+    margin-bottom: 1rem;
+  }
+
+  .flavor-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 8px;
+    cursor: pointer;
+    text-align: center;
+    transition: all .2s;
+    background: var(--bg-primary);
+    user-select: none;
+  }
+
+  .flavor-card:hover { background: var(--bg-secondary); transform: translateY(-1px); }
+  .flavor-card.out-of-stock { opacity: 0.4; cursor: not-allowed; }
+
+  .flavor-dot {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    margin: 0 auto 7px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  }
+
+  .flavor-name { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+  .flavor-price { font-size: 11px; color: var(--text-secondary); }
+  .flavor-stock { font-size: 11px; margin-top: 3px; }
+
+  .cup-bar {
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    margin-bottom: 1rem;
+    min-height: 46px;
+  }
+
+  .cup-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 500;
+    margin: 2px;
+    cursor: pointer;
+    transition: opacity .2s;
+  }
+  .pill:hover { opacity: 0.8; }
+
+  .btn {
+    padding: 8px 18px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-md);
+    background: var(--bg-primary);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    transition: all .2s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { background: var(--bg-secondary); }
+  .btn:active { transform: scale(0.98); }
+
+  .btn-primary { background: var(--purple); color: #fff; border-color: var(--purple); }
+  .btn-primary:hover { background: var(--purple-dark); border-color: var(--purple-dark); }
+
+  .btn-danger { background: var(--red); color: #fff; border-color: var(--red); }
+  .btn-danger:hover { background: var(--red-dark); border-color: var(--red-dark); }
+
+  .btn-icon {
+    padding: 5px 8px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 18px;
+    border-radius: var(--radius-md);
+    transition: all .2s;
+    line-height: 1;
+  }
+  .btn-icon:hover { background: var(--bg-secondary); color: var(--red); }
+
+  .alert {
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .alert-red { background: var(--red-light); border: 1px solid var(--red-border); color: #791F1F; }
+  .alert-amber { background: var(--amber-light); border: 1px solid var(--amber-border); color: var(--amber-dark); }
+
+  .stock-row {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    margin-bottom: 10px;
+    transition: background .2s;
+  }
+  .stock-row.low-stock { background: #FCEBEB; border-color: var(--red-border); }
+
+  .stock-row-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+  }
+
+  .stock-bar-wrap {
+    height: 8px;
+    background: var(--bg-secondary);
+    border-radius: 4px;
+    overflow: hidden;
+    flex: 1;
+  }
+  .stock-bar-fill { height: 100%; border-radius: 4px; transition: width .4s; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge-red { background: var(--red-light); color: #791F1F; border: 1px solid var(--red-border); }
+  .badge-purple { background: var(--purple-light); color: #3C3489; border: 1px solid #AFA9EC; }
+  .badge-amber { background: var(--amber-light); color: var(--amber-dark); border: 1px solid var(--amber-border); }
+
+  .input-field {
+    padding: 7px 10px;
+    border: 1px solid var(--border-md);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    min-width: 0;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .input-field:focus { border-color: var(--purple); }
+
+  .hour-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .hour-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px 8px;
+    cursor: pointer;
+    text-align: center;
+    transition: all .2s;
+    background: var(--bg-primary);
+  }
+  .hour-card:hover { background: var(--bg-secondary); }
+  .hour-card.peak { background: var(--purple-light); border-color: #AFA9EC; }
+  .hour-card.active-h { background: var(--purple); border-color: var(--purple-dark); }
+  .hour-card.active-h .hc-label,
+  .hour-card.active-h .hc-val,
+  .hour-card.active-h .hc-sub { color: #fff !important; }
+
+  .hc-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
+  .hc-val { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .hc-sub { font-size: 10px; color: var(--text-secondary); }
+
+  .filter-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .filter-btn {
+    padding: 5px 12px;
+    border-radius: 20px;
+    border: 1px solid var(--border-md);
+    background: var(--bg-primary);
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-secondary);
+    transition: all .2s;
+  }
+  .filter-btn:hover { background: var(--bg-secondary); color: var(--text-primary); }
+  .filter-btn.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+
+  .history-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+  }
+  .history-row:last-child { border-bottom: none; }
+
+  .star { color: #EF9F27; }
+
+  .actions-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .add-form {
+    display: grid;
+    grid-template-columns: 1fr 110px 90px 40px auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  @media (max-width: 600px) {
+    .add-form { grid-template-columns: 1fr 1fr; }
+    .metric-grid { grid-template-columns: 1fr; }
+    .hour-cards { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  .color-input {
+    width: 40px; height: 36px;
+    padding: 2px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-md);
+    cursor: pointer;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 2rem;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+
+  .section-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 10px 0;
+  }
+
+  /* ===== LOGIN SCREEN ===== */
+  #login-screen {
+    position: fixed; inset: 0;
+    background: var(--bg-tertiary);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 8000;
+    padding: 1rem;
+  }
+  #login-screen.hidden { display: none; }
+
+  .login-box {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2rem;
+    width: 100%; max-width: 380px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+  }
+
+  .login-logo {
+    width: 52px; height: 52px;
+    background: var(--purple);
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 26px;
+    margin: 0 auto 1rem;
+  }
+
+  .login-title {
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .login-sub {
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin-bottom: 1.5rem;
+  }
+
+  .staff-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 1.25rem;
+  }
+
+  .staff-card {
+    border: 2px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 12px 10px;
+    cursor: pointer;
+    text-align: center;
+    transition: all .2s;
+    background: var(--bg-primary);
+  }
+  .staff-card:hover { background: var(--bg-secondary); border-color: var(--purple); }
+  .staff-card.selected { border-color: var(--purple); background: var(--purple-light); }
+
+  .staff-avatar {
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700;
+    color: #fff; margin: 0 auto 6px;
+  }
+
+  .staff-name-label { font-size: 13px; font-weight: 600; }
+  .staff-role-label { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+
+  .pin-section { margin-bottom: 1rem; }
+  .pin-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+
+  .pin-dots {
+    display: flex; gap: 10px; justify-content: center;
+    margin-bottom: 1rem;
+  }
+  .pin-dot {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--border-md);
+    background: var(--bg-secondary);
+    transition: all .2s;
+  }
+  .pin-dot.filled { background: var(--purple); border-color: var(--purple); }
+
+  .pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .pin-key {
+    padding: 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-secondary);
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: center;
+    transition: all .15s;
+    color: var(--text-primary);
+  }
+  .pin-key:hover { background: var(--bg-tertiary); border-color: var(--border-md); }
+  .pin-key:active { transform: scale(0.94); }
+  .pin-key.del { color: var(--red); font-size: 13px; }
+  .pin-key.empty { pointer-events: none; visibility: hidden; }
+
+  .login-error {
+    text-align: center;
+    font-size: 13px;
+    color: var(--red);
+    min-height: 18px;
+    margin-bottom: 8px;
+  }
+
+  /* ===== TOPBAR USER INFO ===== */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 1.25rem;
+  }
+  .topbar h1 { margin-bottom: 0; }
+
+  .current-user {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 5px 12px 5px 5px;
+    cursor: pointer;
+    transition: all .2s;
+    flex-shrink: 0;
+  }
+  .current-user:hover { border-color: var(--purple); }
+
+  .cu-avatar {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: #fff;
+  }
+  .cu-name { font-size: 13px; font-weight: 600; }
+  .cu-logout { font-size: 11px; color: var(--text-secondary); }
+
+  /* ===== AUDIT TRAIL ===== */
+  .audit-by {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; color: var(--text-secondary);
+    background: var(--bg-secondary);
+    border-radius: 10px;
+    padding: 2px 7px;
+    margin-top: 4px;
+  }
+  .audit-by i { font-size: 11px; }
+</style>
+</head>
+<body>
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo"><i class="ti ti-ice-cream" aria-hidden="true"></i></div>
+    <div class="login-title">Quản Lý Bán Kem</div>
+    <div class="login-sub">Chọn tên và nhập mã PIN để đăng nhập</div>
+
+    <div class="staff-list" id="staff-list"></div>
+
+    <div class="pin-section">
+      <div class="pin-label" style="text-align:center">Mã PIN</div>
+      <div class="pin-dots" id="pin-dots">
+        <div class="pin-dot" id="dot-0"></div>
+        <div class="pin-dot" id="dot-1"></div>
+        <div class="pin-dot" id="dot-2"></div>
+        <div class="pin-dot" id="dot-3"></div>
+      </div>
+      <div class="login-error" id="login-error"></div>
+      <div class="pin-pad">
+        <div class="pin-key" onclick="pinPress('1')">1</div>
+        <div class="pin-key" onclick="pinPress('2')">2</div>
+        <div class="pin-key" onclick="pinPress('3')">3</div>
+        <div class="pin-key" onclick="pinPress('4')">4</div>
+        <div class="pin-key" onclick="pinPress('5')">5</div>
+        <div class="pin-key" onclick="pinPress('6')">6</div>
+        <div class="pin-key" onclick="pinPress('7')">7</div>
+        <div class="pin-key" onclick="pinPress('8')">8</div>
+        <div class="pin-key" onclick="pinPress('9')">9</div>
+        <div class="pin-key empty"></div>
+        <div class="pin-key" onclick="pinPress('0')">0</div>
+        <div class="pin-key del" onclick="pinDelete()"><i class="ti ti-backspace"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrapper">
+  <div class="topbar">
+    <h1>
+      <span class="logo"><i class="ti ti-ice-cream" aria-hidden="true"></i></span>
+      Quản Lý Bán Kem
+    </h1>
+    <div class="current-user" id="current-user-btn" onclick="doLogout()" title="Nhấn để đăng xuất">
+      <div class="cu-avatar" id="cu-avatar"></div>
+      <div>
+        <div class="cu-name" id="cu-name"></div>
+        <div class="cu-logout">Đăng xuất</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="showTab('order')">
+      <i class="ti ti-shopping-cart" aria-hidden="true"></i> Tạo đơn
+    </div>
+    <div class="tab" onclick="showTab('stock')">
+      <i class="ti ti-box" aria-hidden="true"></i> Tồn kho
+    </div>
+    <div class="tab" onclick="showTab('revenue')">
+      <i class="ti ti-chart-bar" aria-hidden="true"></i> Doanh thu
+    </div>
+  </div>
+
+  <!-- TAB TẠO ĐƠN -->
+  <div id="panel-order" class="panel active">
+    <div id="order-alerts"></div>
+    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">
+      Nhấn vào vị kem để thêm vào ly. Nhấn lại để tăng số viên.
+    </p>
+    <div class="flavor-grid" id="flavor-grid"></div>
+    <div class="cup-bar">
+      <div class="cup-label">Ly hiện tại</div>
+      <div id="cup-pills" style="min-height:24px"></div>
+    </div>
+    <div class="actions-row">
+      <span id="order-total" style="font-size:15px;font-weight:600;flex:1"></span>
+      <button class="btn" onclick="clearCup()">
+        <i class="ti ti-refresh" aria-hidden="true"></i> Làm mới
+      </button>
+      <button class="btn btn-primary" onclick="confirmOrder()">
+        <i class="ti ti-check" aria-hidden="true"></i> Xác nhận đơn
+      </button>
+    </div>
+  </div>
+
+  <!-- TAB TỒN KHO -->
+  <div id="panel-stock" class="panel">
+    <div id="stock-alerts"></div>
+    <div class="card">
+      <div class="card-title"><i class="ti ti-plus" aria-hidden="true"></i> Thêm vị kem mới</div>
+      <div class="add-form">
+        <input type="text" id="new-name" placeholder="Tên vị" class="input-field">
+        <input type="number" id="new-price" placeholder="Giá (đ)" class="input-field" min="1000" step="500">
+        <input type="number" id="new-qty" placeholder="Số lượng" class="input-field" min="0">
+        <input type="color" id="new-color" value="#FF7F7F" class="color-input">
+        <button class="btn btn-primary" onclick="addFlavor()">
+          <i class="ti ti-plus" aria-hidden="true"></i> Thêm
+        </button>
+      </div>
+    </div>
+    <div id="stock-list"></div>
+  </div>
+
+  <!-- TAB DOANH THU -->
+  <div id="panel-revenue" class="panel">
+    <div class="metric-grid" id="rev-summary"></div>
+
+    <div class="card">
+      <div class="card-title">Doanh thu theo khung giờ</div>
+      <div class="hour-cards" id="hour-cards"></div>
+      <div class="filter-row" id="hour-filters"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Doanh số theo vị kem</div>
+      <div id="flavor-chart-legend" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;font-size:12px;color:var(--text-secondary)"></div>
+      <div style="position:relative;width:100%;height:220px">
+        <canvas id="flavorChart" role="img" aria-label="Biểu đồ cột doanh số theo vị kem">Doanh số từng vị kem</canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Lịch sử đơn hàng gần nhất</div>
+      <div id="order-history"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===================== ĐĂNG NHẬP =====================
+const STAFF_LIST = [
+  { id: 's1', name: 'An',    role: 'Quản lý', pin: '1234', color: '#7F77DD' },
+  { id: 's2', name: 'Bình',  role: 'Nhân viên', pin: '2222', color: '#F77F7F' },
+  { id: 's3', name: 'Chi',   role: 'Nhân viên', pin: '3333', color: '#7CB97C' },
+  { id: 's4', name: 'Dũng',  role: 'Nhân viên', pin: '4444', color: '#FFAC30' },
+];
+
+let currentStaff = null;
+let pinBuffer = '';
+let loginSelected = null;
+
+function renderStaffList() {
+  document.getElementById('staff-list').innerHTML = STAFF_LIST.map(s =>
+    `<div class="staff-card${loginSelected === s.id ? ' selected' : ''}" onclick="selectStaff('${s.id}')">
+      <div class="staff-avatar" style="background:${s.color}">${s.name[0]}</div>
+      <div class="staff-name-label">${s.name}</div>
+      <div class="staff-role-label">${s.role}</div>
+    </div>`
+  ).join('');
+}
+
+function selectStaff(id) {
+  loginSelected = id;
+  pinBuffer = '';
+  updatePinDots();
+  document.getElementById('login-error').textContent = '';
+  renderStaffList();
+}
+
+function pinPress(digit) {
+  if (!loginSelected) {
+    document.getElementById('login-error').textContent = 'Vui lòng chọn nhân viên trước!';
+    return;
+  }
+  if (pinBuffer.length >= 4) return;
+  pinBuffer += digit;
+  updatePinDots();
+  if (pinBuffer.length === 4) attemptLogin();
+}
+
+function pinDelete() {
+  pinBuffer = pinBuffer.slice(0, -1);
+  updatePinDots();
+  document.getElementById('login-error').textContent = '';
+}
+
+function updatePinDots() {
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('dot-' + i).classList.toggle('filled', i < pinBuffer.length);
+  }
+}
+
+function attemptLogin() {
+  const staff = STAFF_LIST.find(s => s.id === loginSelected);
+  if (!staff) return;
+  if (pinBuffer === staff.pin) {
+    currentStaff = staff;
+    document.getElementById('login-screen').classList.add('hidden');
+    updateUserBar();
+  } else {
+    document.getElementById('login-error').textContent = 'Sai mã PIN, thử lại!';
+    pinBuffer = '';
+    setTimeout(() => updatePinDots(), 500);
+  }
+}
+
+function updateUserBar() {
+  if (!currentStaff) return;
+  document.getElementById('cu-avatar').style.background = currentStaff.color;
+  document.getElementById('cu-avatar').textContent = currentStaff.name[0];
+  document.getElementById('cu-name').textContent = currentStaff.name;
+}
+
+function doLogout() {
+  if (!confirm(`Đăng xuất khỏi tài khoản ${currentStaff?.name}?`)) return;
+  currentStaff = null;
+  loginSelected = null;
+  pinBuffer = '';
+  updatePinDots();
+  document.getElementById('login-error').textContent = '';
+  document.getElementById('login-screen').classList.remove('hidden');
+  renderStaffList();
+}
+
+// Khởi tạo màn hình đăng nhập
+renderStaffList();
+
+// ===================== FIREBASE BRIDGE =====================
+// saveData / loadDataRemote are injected by the module script above.
+// Sync flavors/orders with Firestore; fall back to localStorage when offline.
+
+// ===================== CẤU HÌNH KHUNG GIỜ =====================
+const HOUR_SLOTS = [
+  { label: '16–17h', start: 16, end: 17 },
+  { label: '17–18h', start: 17, end: 18 },
+  { label: '18–19h', start: 18, end: 19 },
+  { label: '19–20h', start: 19, end: 20 },
+  { label: '20–21h', start: 20, end: 21 },
+];
+
+// ===================== STATE (Firebase-backed) =====================
+// window._flavors and window._orders are populated by the Firebase module script above.
+// Use getter helpers so all render code reads live data.
+function getFlavors() { return window._flavors || []; }
+function getOrders()  { return window._orders  || []; }
+
+let cup        = {};    // { flavorId: count }
+let activeHour = null;  // null | slot label | 'Giờ khác'
+let flavorChart = null;
+
+function saveFlavors() {
+  if (window.saveData) window.saveData('ic_flavors', window._flavors);
+}
+function saveOrders() {
+  if (window.saveData) window.saveData('ic_orders', window._orders);
+}
+function getFlavor(id) { return getFlavors().find(f => f.id === id); }
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  const hh = String(d.getHours()).padStart(2,'0');
+  const mm = String(d.getMinutes()).padStart(2,'0');
+  const dd = d.getDate(), mo = d.getMonth()+1;
+  return `${dd}/${mo} ${hh}:${mm}`;
+}
+
+// ===================== TABS =====================
+function showTab(t) {
+  ['order','stock','revenue'].forEach((name, i) => {
+    document.querySelectorAll('.tab')[i].classList.toggle('active', name === t);
+  });
+  document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
+  document.getElementById('panel-' + t).classList.add('active');
+  if (t === 'order')   renderOrder();
+  if (t === 'stock')   renderStock();
+  if (t === 'revenue') renderRevenue();
+}
+
+// ===================== TAB TẠO ĐƠN =====================
+function renderOrder() {
+  const grid = document.getElementById('flavor-grid');
+  grid.innerHTML = getFlavors().map(f => {
+    const cnt = cup[f.id] || 0;
+    const low  = f.stock > 0 && f.stock < 10;
+    const out  = f.stock === 0;
+    return `<div class="flavor-card${out ? ' out-of-stock' : ''}"
+              style="${cnt ? `border: 2px solid ${f.color};` : ''}"
+              onclick="toggleFlavor('${f.id}')">
+      <div class="flavor-dot" style="background:${f.color}"></div>
+      <div class="flavor-name">
+        ${f.name}${cnt ? ` <span style="color:${f.color}">×${cnt}</span>` : ''}
+      </div>
+      <div class="flavor-price">${f.price.toLocaleString()}đ/viên</div>
+      <div class="flavor-stock" style="color:${out ? '#E24B4A' : low ? '#EF9F27' : 'var(--text-secondary)'}">
+        ${out ? 'Hết hàng ✕' : `Còn ${f.stock} ly${low ? ' ⚠' : ''}`}
+      </div>
+    </div>`;
+  }).join('');
+  renderCup();
+  renderOrderAlerts();
+}
+
+function renderOrderAlerts() {
+  const out = getFlavors().filter(f => f.stock === 0);
+  const low = getFlavors().filter(f => f.stock > 0 && f.stock < 10);
+  let html = '';
+  if (out.length) html += `<div class="alert alert-red"><b>Đã hết hàng:</b> ${out.map(f => f.name).join(', ')}</div>`;
+  if (low.length) html += `<div class="alert alert-amber"><b>Sắp hết hàng:</b> ${low.map(f => `${f.name} (${f.stock} ly)`).join(', ')}</div>`;
+  document.getElementById('order-alerts').innerHTML = html;
+}
+
+function toggleFlavor(id) {
+  const f = getFlavor(id);
+  if (!f || f.stock === 0) return;
+  cup[id] = (cup[id] || 0) + 1;
+  renderOrder();
+}
+
+function renderCup() {
+  const pills = document.getElementById('cup-pills');
+  const entries = Object.entries(cup).filter(([, v]) => v > 0);
+  if (!entries.length) {
+    pills.innerHTML = '<span style="font-size:12px;color:var(--text-secondary)">Chưa chọn vị nào</span>';
+    document.getElementById('order-total').textContent = '';
+    return;
+  }
+  pills.innerHTML = entries.map(([id, cnt]) => {
+    const f = getFlavor(id); if (!f) return '';
+    return `<span class="pill" style="background:${f.color}22;color:${f.color}"
+              onclick="removeScoopFromCup('${id}')">
+      ${f.name} ×${cnt} <span style="opacity:.6">×</span>
+    </span>`;
+  }).join('');
+  const total = entries.reduce((s, [id, cnt]) => {
+    const f = getFlavor(id); return s + (f ? f.price * cnt : 0);
+  }, 0);
+  document.getElementById('order-total').textContent = 'Tổng: ' + total.toLocaleString() + 'đ';
+}
+
+function removeScoopFromCup(id) {
+  if (cup[id] > 1) cup[id]--; else delete cup[id];
+  renderOrder();
+}
+
+function clearCup() { cup = {}; renderOrder(); }
+
+function confirmOrder() {
+  const entries = Object.entries(cup).filter(([, v]) => v > 0);
+  if (!entries.length) { alert('Vui lòng chọn ít nhất 1 vị kem!'); return; }
+  for (const [id, cnt] of entries) {
+    const f = getFlavor(id);
+    if (!f || f.stock < cnt) { alert(`Không đủ ${f ? f.name : 'vị'} trong kho!`); return; }
+  }
+  const items = entries.map(([id, cnt]) => ({ id, cnt, price: getFlavor(id).price }));
+  const total = items.reduce((s, i) => s + i.price * i.cnt, 0);
+  const order = {
+    id: 'ord' + Date.now(),
+    time: new Date().toISOString(),
+    items, total,
+    staffId: currentStaff?.id || '',
+    staffName: currentStaff?.name || 'Không rõ',
+  };
+  window._orders = [order, ...(window._orders || [])];
+  if (window._orders.length > 100) window._orders = window._orders.slice(0, 100);
+  saveOrders();
+  for (const [id, cnt] of entries) { getFlavor(id).stock -= cnt; }
+  saveFlavors();
+  cup = {};
+  renderOrder();
+  alert(`✓ Đơn hàng đã xác nhận!\nTổng: ${total.toLocaleString()}đ`);
+}
+
+// ===================== TAB TỒN KHO =====================
+function renderStock() {
+  const low = getFlavors().filter(f => f.stock <= 10 && f.stock > 0);
+  const out = getFlavors().filter(f => f.stock === 0);
+  let alertHtml = '';
+  if (out.length) alertHtml += `<div class="alert alert-red"><b>⚠ Hết hàng:</b> ${out.map(f => f.name).join(', ')}</div>`;
+  if (low.length) alertHtml += `<div class="alert alert-amber"><b>⚠ Sắp hết:</b> ${low.map(f => `${f.name} (${f.stock} ly)`).join(', ')}</div>`;
+  document.getElementById('stock-alerts').innerHTML = alertHtml;
+
+  const sorted = [...getFlavors()].sort((a, b) => a.stock - b.stock);
+  const maxStock = Math.max(...getFlavors().map(f => f.stock), 1);
+
+  document.getElementById('stock-list').innerHTML = sorted.map(f => {
+    const isLow = f.stock <= 10 && f.stock > 0;
+    const isOut = f.stock === 0;
+    const pct = Math.round(f.stock / maxStock * 100);
+    return `<div class="stock-row${isLow || isOut ? ' low-stock' : ''}">
+      <div class="stock-row-header">
+        <div style="width:14px;height:14px;border-radius:50%;background:${f.color};flex-shrink:0"></div>
+        <span style="font-weight:600;flex:1;${isLow || isOut ? 'color:#A32D2D' : ''}">${f.name}</span>
+        ${isOut  ? '<span class="badge badge-red">Hết hàng</span>' : ''}
+        ${isLow && !isOut ? '<span class="badge badge-red">Sắp hết</span>' : ''}
+        <span style="font-size:12px;color:var(--text-secondary)">${f.price.toLocaleString()}đ</span>
+        <button class="btn-icon" onclick="deleteFlavor('${f.id}')" title="Xóa vị này">
+          <i class="ti ti-trash" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <div class="stock-bar-wrap">
+          <div class="stock-bar-fill" style="width:${pct}%;background:${isLow || isOut ? '#E24B4A' : f.color}"></div>
+        </div>
+        <span style="font-size:13px;min-width:50px;text-align:right;font-weight:500">${f.stock} ly</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="font-size:12px;color:var(--text-secondary)">Cập nhật số lượng:</span>
+        <input type="number" min="0" value="${f.stock}" id="sq-${f.id}" class="input-field" style="width:75px">
+        <button class="btn" onclick="updateStock('${f.id}')">
+          <i class="ti ti-device-floppy" aria-hidden="true"></i> Lưu
+        </button>
+      </div>
+      ${f.lastEditBy ? `<div class="audit-by"><i class="ti ti-user-edit"></i> Cập nhật lần cuối bởi <b>${f.lastEditBy}</b>${f.lastEditTime ? ' · ' + fmtTime(f.lastEditTime) : ''}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function updateStock(id) {
+  const f = getFlavor(id); if (!f) return;
+  const v = parseInt(document.getElementById('sq-' + id).value) || 0;
+  f.stock = Math.max(0, v);
+  f.lastEditBy = currentStaff?.name || 'Không rõ';
+  f.lastEditTime = new Date().toISOString();
+  saveFlavors();
+  renderStock();
+}
+
+function deleteFlavor(id) {
+  const f = getFlavor(id);
+  if (!f || !confirm(`Xóa vị "${f.name}" khỏi thực đơn?`)) return;
+  window._flavors = getFlavors().filter(f => f.id !== id);
+  saveFlavors();
+  renderStock();
+}
+
+function addFlavor() {
+  const name  = document.getElementById('new-name').value.trim();
+  const price = parseInt(document.getElementById('new-price').value) || 0;
+  const qty   = parseInt(document.getElementById('new-qty').value)   || 0;
+  const color = document.getElementById('new-color').value;
+  if (!name)  { alert('Nhập tên vị kem!'); return; }
+  if (!price) { alert('Nhập giá bán!');    return; }
+  window._flavors = [...getFlavors(), {
+    id: 'f' + Date.now(), name, price, stock: qty, color,
+    lastEditBy: currentStaff?.name || 'Không rõ',
+    lastEditTime: new Date().toISOString(),
+  }];
+  saveFlavors();
+  document.getElementById('new-name').value  = '';
+  document.getElementById('new-price').value = '';
+  document.getElementById('new-qty').value   = '';
+  renderStock();
+}
+
+// ===================== TAB DOANH THU =====================
+function isInSlot(dateStr, slotLabel) {
+  const h = new Date(dateStr).getHours();
+  if (slotLabel === 'Giờ khác') {
+    return !HOUR_SLOTS.some(s => h >= s.start && h < s.end);
+  }
+  const s = HOUR_SLOTS.find(x => x.label === slotLabel);
+  return s ? (h >= s.start && h < s.end) : true;
+}
+
+function getHourStats(ordersArr, slotLabel) {
+  const filtered = slotLabel
+    ? ordersArr.filter(o => isInSlot(o.time, slotLabel))
+    : ordersArr;
+  return {
+    rev:  filtered.reduce((a, o) => a + o.total, 0),
+    cups: filtered.reduce((a, o) => a + o.items.reduce((b, i) => b + i.cnt, 0), 0),
+    cnt:  filtered.length,
+    orders: filtered,
+  };
+}
+
+function renderRevenue() {
+  const filtered = activeHour ? getOrders().filter(o => isInSlot(o.time, activeHour)) : getOrders();
+  const totalRev  = filtered.reduce((s, o) => s + o.total, 0);
+  const totalCups = filtered.reduce((s, o) => s + o.items.reduce((a, i) => a + i.cnt, 0), 0);
+
+  document.getElementById('rev-summary').innerHTML = `
+    <div class="metric-card">
+      <div class="metric-label">Doanh thu</div>
+      <div class="metric-value" style="font-size:16px">${totalRev.toLocaleString()}đ</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Số đơn</div>
+      <div class="metric-value">${filtered.length}</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Ly bán ra</div>
+      <div class="metric-value">${totalCups}</div>
+    </div>`;
+
+  // Tính giờ khác
+  const allSlotData = [
+    ...HOUR_SLOTS.map(s => ({ label: s.label, ...getHourStats(getOrders(), s.label) })),
+    { label: 'Giờ khác', ...getHourStats(getOrders(), 'Giờ khác') },
+  ];
+  const peakRev = Math.max(...allSlotData.map(h => h.rev), 0);
+
+  document.getElementById('hour-cards').innerHTML = allSlotData.map(h => {
+    const isPeak   = h.rev > 0 && h.rev === peakRev;
+    const isActive = activeHour === h.label;
+    const isOther  = h.label === 'Giờ khác';
+    return `<div class="hour-card${isPeak && !isActive ? ' peak' : ''}${isActive ? ' active-h' : ''}"
+               onclick="setHourFilter('${h.label}')">
+      <div class="hc-label">${isOther ? '<i class="ti ti-clock-off" aria-hidden="true"></i> ' : ''}${h.label}</div>
+      <div class="hc-val">${h.rev.toLocaleString()}đ</div>
+      <div class="hc-sub">${h.cnt} đơn · ${h.cups} ly</div>
+    </div>`;
+  }).join('');
+
+  const filterSlots = ['Tất cả', ...HOUR_SLOTS.map(s => s.label), 'Giờ khác'];
+  document.getElementById('hour-filters').innerHTML = filterSlots.map(l =>
+    `<button class="filter-btn${(!activeHour && l === 'Tất cả') || activeHour === l ? ' active' : ''}"
+             onclick="setHourFilter('${l}')">${l}</button>`
+  ).join('');
+
+  // Biểu đồ vị kem
+  const flavorSales = {};
+  filtered.forEach(o => o.items.forEach(i => {
+    flavorSales[i.id] = (flavorSales[i.id] || 0) + i.cnt;
+  }));
+  const topId = Object.entries(flavorSales).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const chartFlavors = getFlavors().filter(f => flavorSales[f.id] > 0);
+
+  document.getElementById('flavor-chart-legend').innerHTML = chartFlavors.map(f =>
+    `<span style="display:flex;align-items:center;gap:4px">
+      <span style="width:10px;height:10px;border-radius:2px;background:${f.color}"></span>
+      ${f.name}${f.id === topId ? ' <span class="star">★</span>' : ''}
+    </span>`
+  ).join('');
+
+  if (flavorChart) { flavorChart.destroy(); flavorChart = null; }
+  const canvas = document.getElementById('flavorChart');
+  if (chartFlavors.length) {
+    flavorChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: chartFlavors.map(f => f.name + (f.id === topId ? ' ★' : '')),
+        datasets: [{
+          label: 'Ly bán ra',
+          data: chartFlavors.map(f => flavorSales[f.id] || 0),
+          backgroundColor: chartFlavors.map(f => f.color + 'BB'),
+          borderColor:     chartFlavors.map(f => f.color),
+          borderWidth: 1,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { autoSkip: false } },
+          y: { beginAtZero: true, ticks: { stepSize: 1 } }
+        }
+      }
+    });
+  } else {
+    // Vẽ thông báo trống
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  // Lịch sử đơn
+  const histOrders = filtered.slice(0, 8);
+  document.getElementById('order-history').innerHTML = histOrders.length
+    ? histOrders.map(o => {
+        const t = new Date(o.time);
+        const hh = t.getHours();
+        const mm = String(t.getMinutes()).padStart(2, '0');
+        const slot = HOUR_SLOTS.find(s => hh >= s.start && hh < s.end);
+        const slotLabel = slot ? slot.label : 'Giờ khác';
+        const isOther = !slot;
+        const detail = o.items.map(i => {
+          const f = getFlavor(i.id); return f ? `${f.name}×${i.cnt}` : '';
+        }).filter(Boolean).join(', ');
+        return `<div class="history-row">
+          <div>
+            <span style="font-weight:600">${o.total.toLocaleString()}đ</span>
+            <span style="color:var(--text-secondary);font-size:12px;margin-left:6px">${detail}</span>
+            ${o.staffName ? `<div class="audit-by" style="margin-top:4px"><i class="ti ti-user"></i> ${o.staffName}</div>` : ''}
+          </div>
+          <div style="text-align:right;flex-shrink:0">
+            <div style="font-size:12px;color:var(--text-secondary)">${hh}:${mm}</div>
+            <span class="badge ${isOther ? 'badge-amber' : 'badge-purple'}">${slotLabel}</span>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="empty-state"><i class="ti ti-receipt-off" aria-hidden="true"></i><br>Chưa có đơn hàng nào</div>';
+}
+
+function setHourFilter(label) {
+  if (label === 'Tất cả') activeHour = null;
+  else if (activeHour === label) activeHour = null;
+  else activeHour = label;
+  renderRevenue();
+}
+
+// ===================== KHỞI TẠO =====================
+// renderOrder() is called by the Firebase module script once data is loaded.
+// As a fallback (e.g. if module hasn't run yet), poll until ready.
+(function waitForFirebase() {
+  if (window._appReady) { renderOrder(); return; }
+  setTimeout(waitForFirebase, 100);
+})();
+</script>
+</body>
+</html>
